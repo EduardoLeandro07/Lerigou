@@ -70,10 +70,10 @@ export default function SignupScreen() {
 
     // 2. Validação Engraçada da Idade
     const numericAge = parseInt(age);
-    if (isNaN(numericAge) || numericAge <= 25) {
+    if (isNaN(numericAge) || numericAge <= 24) {
       showAlert(
         'Calma aí, Benjamin Button! 👶', 
-        'Eu sei que você se cuida e parece ter 18, mas aqui a gente não mente a idade!\n\n(Dica: Tem que ser maior que 25 pra entrar no clube VIP)', 
+        'Eu sei que você se cuida e parece ter 18, mas aqui a gente não mente a idade!\n\n(Dica: Tem que ser maior que 24 pra entrar no clube VIP)', 
         'error'
       );
       return;
