@@ -18,9 +18,46 @@ export default function Layout() {
         {/* Tela Inicial (Index) */}
         <Stack.Screen name="index" />
 
-        {/* Tela de Cadastro (Signup) 
-            Aqui personalizamos para ela subir de baixo para cima, 
-            dando a sensação de abrir uma ficha */}
+        <Stack.Screen 
+          name="games/GameTimer" 
+          options={{ 
+            headerShown: false, // Esconde o título padrão feio
+            presentation: 'card', // Animação padrão de slide
+          }} 
+        />
+
+        <Stack.Screen 
+          name="games/GameRoulette" 
+          options={{ 
+            headerShown: false, // Esconde o título padrão feio
+            presentation: 'card', // Animação padrão de slide
+          }} 
+        />
+
+        <Stack.Screen 
+          name="games/GameQuiz" 
+          options={{ 
+            headerShown: false, // Esconde o título padrão feio
+            presentation: 'card', // Animação padrão de slide
+          }} 
+        />
+
+        <Stack.Screen 
+          name="games/GameDice" 
+          options={{ 
+            headerShown: false, // Esconde o título padrão feio
+            presentation: 'card', // Animação padrão de slide
+          }} 
+        />
+
+        <Stack.Screen 
+          name="games/GameScratch" 
+          options={{ 
+            headerShown: false, // Esconde o título padrão feio
+            presentation: 'card', // Animação padrão de slide
+          }} 
+        />
+
         <Stack.Screen 
           name="signup" 
           options={{ 

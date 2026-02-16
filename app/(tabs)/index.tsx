@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as MediaLibrary from 'expo-media-library';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react'; // Adicionado useCallback
 import {
   Animated,
   Dimensions,
@@ -14,16 +14,19 @@ import {
   Modal,
   Platform,
   ScrollView,
+  // ScrollView, // REMOVIDO: ScrollView causa vazamento de memória com listas grandes
   StyleSheet,
   Switch,
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  TouchableWithoutFeedback, // <--- ADICIONE ISSO
+  Vibration,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-// SEU COMPONENTE DE VINIL (Certifique-se que o caminho está correto)
+// Mantenha seus imports
 import { SpinningVinyl } from 'cade/components/SpinningVinyl';
 import { COLORS, GRADIENTS } from 'cade/constants/themes';
 
@@ -35,95 +38,53 @@ const ALBUM_ID_US = 'album_us';
 const ALBUM_ID_KIDS = 'album_kids';
 const VINYL_PLACEHOLDER_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
-// --- INTERFACES ---
-interface StoryProps {
-  id: string;
-  title: string;
-  img: any; 
-  isSpecial: boolean; 
-}
-
-interface PostProps {
-  id: string;
-  user: string;
-  userAvatar: any;
-  image: any;
-  likes: number; 
-  caption: string;
-  date: string;
-  isFavorite: boolean;
-  albumIds: string[]; 
-}
-
-interface UserProfile {
-  name: string;
-  image: string;
-}
-
-interface AlertState {
-  visible: boolean;
-  title: string;
-  message: string;
-  type: 'info' | 'success' | 'error' | 'sad'; 
-  onConfirm?: () => void;
-  showCancel?: boolean;
-}
+// --- INTERFACES (Mantidas iguais) ---
+interface StoryProps { id: string; title: string; img: any; isSpecial: boolean; }
+interface PostProps { id: string; user: string; userAvatar: any; image: any; likes: number; caption: string; date: string; isFavorite: boolean; albumIds: string[]; }
+interface UserProfile { name: string; image: string; }
+interface AlertState { visible: boolean; title: string; message: string; type: 'info' | 'success' | 'error' | 'sad'; onConfirm?: () => void; showCancel?: boolean; }
 
 export default function FeedScreen() {
-
-  // Chuva de Corações
   const [rainTimer, setRainTimer] = useState(0);
 
-  // EFEITO DO TIMER (Contagem Regressiva)
+  // Efeito Timer
   useEffect(() => {
     if (rainTimer > 0) {
-      const interval = setInterval(() => {
-        setRainTimer(prev => (prev > 0 ? prev - 1 : 0));
-      }, 1000);
+      const interval = setInterval(() => setRainTimer(prev => (prev > 0 ? prev - 1 : 0)), 1000);
       return () => clearInterval(interval);
     }
   }, [rainTimer]);
 
-  // FUNÇÃO QUE DISPARA A CHUVA (Acumulativa)
-  const handleHeartRain = () => {
-    setRainTimer(prev => prev + 3); // Apenas adiciona 3 segundos sem interromper com aviso
-  };
-  
+  const handleHeartRain = () => setRainTimer(prev => prev + 3);
+
   // --- ESTADOS ---
   const [stories, setStories] = useState<StoryProps[]>([]);
   const [posts, setPosts] = useState<PostProps[]>([]);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // Modais
+  // Modais e UI
   const [selectionModalVisible, setSelectionModalVisible] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
   const [internalGalleryVisible, setInternalGalleryVisible] = useState(false);
   const [postOptionsVisible, setPostOptionsVisible] = useState(false);
   const [selectedPost, setSelectedPost] = useState<PostProps | null>(null);
-
-  // Story Viewer
   const [storyViewerVisible, setStoryViewerVisible] = useState(false);
   const [activeStory, setActiveStory] = useState<StoryProps | null>(null);
   const [activeStoryPosts, setActiveStoryPosts] = useState<PostProps[]>([]);
   const [currentStoryIndex, setCurrentStoryIndex] = useState(0);
+  const [alertState, setAlertState] = useState<AlertState>({ visible: false, title: '', message: '', type: 'info' });
 
-  // Alerta
-  const [alertState, setAlertState] = useState<AlertState>({
-    visible: false, title: '', message: '', type: 'info'
-  });
-
-  // Edição
+  // Inputs
   const [tempImage, setTempImage] = useState<any>(null);
   const [caption, setCaption] = useState('');
-  const [isStoryMode, setIsStoryMode] = useState(false); 
+  const [isStoryMode, setIsStoryMode] = useState(false);
   const [addToHighlights, setAddToHighlights] = useState(false);
   const [highlightMode, setHighlightMode] = useState<'new' | 'existing'>('existing');
   const [highlightTitle, setHighlightTitle] = useState('');
-  const [isNewAlbumSpecial, setIsNewAlbumSpecial] = useState(false); 
+  const [isNewAlbumSpecial, setIsNewAlbumSpecial] = useState(false);
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
 
-  // Permissões
   const [mediaPermission, requestMediaPermission] = MediaLibrary.usePermissions();
 
   const showAlert = (title: string, message: string, type: 'info'|'success'|'error'|'sad' = 'info', onConfirm?: () => void, showCancel = false) => {
@@ -131,237 +92,165 @@ export default function FeedScreen() {
   };
   const closeAlert = () => setAlertState(prev => ({ ...prev, visible: false }));
 
-  // --- CARREGAMENTO INICIAL ---
+  // --- CARREGAMENTO E PERSISTÊNCIA ---
   useEffect(() => {
     const loadAllData = async () => {
       try {
-        const savedPosts = await AsyncStorage.getItem('@cade_posts');
-        const savedStories = await AsyncStorage.getItem('@cade_stories');
-        const savedProfile = await AsyncStorage.getItem('@user_profile');
+        const [savedPosts, savedStories, savedProfile] = await Promise.all([
+             AsyncStorage.getItem('@cade_posts'),
+             AsyncStorage.getItem('@cade_stories'),
+             AsyncStorage.getItem('@user_profile')
+        ]);
 
         if (savedPosts) {
-            const parsedPosts = JSON.parse(savedPosts);
-            const migratedPosts = parsedPosts.map((p: any) => ({ ...p, albumIds: p.albumIds || [] }));
-            setPosts(migratedPosts);
+            const parsed = JSON.parse(savedPosts);
+            setPosts(parsed.map((p: any) => ({ ...p, albumIds: p.albumIds || [] })));
         }
         
-        let loadedStories: StoryProps[] = [];
-        if (savedStories) loadedStories = JSON.parse(savedStories);
-
+        let loadedStories: StoryProps[] = savedStories ? JSON.parse(savedStories) : [];
         const defaultAlbums = [
-            { id: ALBUM_ID_FAV, title: 'Favoritos', img: null, isSpecial: true }, 
+            { id: ALBUM_ID_FAV, title: 'Favoritos', img: null, isSpecial: true },
             { id: ALBUM_ID_US, title: 'Nós', img: null, isSpecial: false },
             { id: ALBUM_ID_KIDS, title: 'Nossos Filhos', img: null, isSpecial: false },
         ];
 
-        let finalStories = [...loadedStories];
-        defaultAlbums.forEach(defaultAlbum => {
-            const exists = finalStories.find(s => s.id === defaultAlbum.id);
-            if (!exists) finalStories.push(defaultAlbum);
-        });
-
-        const sortOrder = [ALBUM_ID_FAV, ALBUM_ID_US, ALBUM_ID_KIDS];
-        finalStories.sort((a, b) => {
-            const indexA = sortOrder.indexOf(a.id);
-            const indexB = sortOrder.indexOf(b.id);
-            if (indexA !== -1 && indexB !== -1) return indexA - indexB;
-            if (indexA !== -1) return -1;
-            if (indexB !== -1) return 1;
-            return 0;
-        });
-
-        setStories(finalStories);
+        defaultAlbums.forEach(def => { if (!loadedStories.find(s => s.id === def.id)) loadedStories.push(def); });
         
-        if (savedProfile) {
-            const parsedProfile = JSON.parse(savedProfile);
-            setUserProfile({ name: parsedProfile.name || 'Usuário', image: parsedProfile.image || null });
-        }
-      } catch (e) {
-        console.log("Erro ao carregar dados:", e);
-      } finally {
-        setIsLoaded(true);
-      }
+        // Ordenação
+        const sortOrder = [ALBUM_ID_FAV, ALBUM_ID_US, ALBUM_ID_KIDS];
+        loadedStories.sort((a, b) => {
+             const iA = sortOrder.indexOf(a.id), iB = sortOrder.indexOf(b.id);
+             if (iA !== -1 && iB !== -1) return iA - iB;
+             if (iA !== -1) return -1;
+             if (iB !== -1) return 1;
+             return 0;
+        });
+
+        setStories(loadedStories);
+        if (savedProfile) setUserProfile(JSON.parse(savedProfile));
+      } catch (e) { console.log("Erro load", e); } 
+      finally { setIsLoaded(true); }
     };
     if (!mediaPermission?.granted) requestMediaPermission();
     loadAllData();
   }, []);
 
-  // --- PERSISTÊNCIA ---
   useEffect(() => { if (isLoaded) AsyncStorage.setItem('@cade_posts', JSON.stringify(posts)); }, [posts, isLoaded]);
   useEffect(() => { if (isLoaded) AsyncStorage.setItem('@cade_stories', JSON.stringify(stories)); }, [stories, isLoaded]);
 
-  // --- DELETE POST E ATUALIZA CAPAS ---
-  const handleDeletePost = () => {
+  // --- ACTIONS (Delete, Like, Publish, etc) ---
+  const handleDeletePost = useCallback(() => {
     if (!selectedPost) return;
     setPostOptionsVisible(false);
-    
-    showAlert(
-        "Tem certeza?", 
-        "Essa memória será apagada permanentemente.", 
-        "error", 
-        () => {
-            const updatedPosts = posts.filter(p => p.id !== selectedPost.id);
-            setPosts(updatedPosts);
+    showAlert("Tem certeza?", "Essa memória será apagada permanentemente.", "error", () => {
+        const updatedPosts = posts.filter(p => p.id !== selectedPost.id);
+        setPosts(updatedPosts);
+        
+        // Atualiza capas dos álbuns se necessário
+        const updatedStories = stories.map(story => {
+            let remaining = story.id === ALBUM_ID_FAV 
+                ? updatedPosts.filter(p => p.isFavorite)
+                : updatedPosts.filter(p => p.albumIds?.includes(story.id));
             
-            const updatedStories = stories.map(story => {
-                let remainingAlbumPosts: PostProps[] = [];
+            const isCover = story.img === selectedPost.image || (story.img?.uri && story.img.uri === selectedPost.image?.uri);
+            if (isCover) return { ...story, img: remaining[0]?.image || null };
+            return story;
+        });
+        setStories(updatedStories);
+    }, true);
+  }, [selectedPost, posts, stories]);
 
-                if (story.id === ALBUM_ID_FAV) {
-                    remainingAlbumPosts = updatedPosts.filter(p => p.isFavorite);
-                } else {
-                    remainingAlbumPosts = updatedPosts.filter(p => p.albumIds && p.albumIds.includes(story.id));
-                }
-
-                // Verifica se a capa atual é a foto que está sendo excluída
-                const isCurrentCoverDeleted = story.img === selectedPost.image || (story.img?.uri && story.img.uri === selectedPost.image?.uri);
-                
-                if (isCurrentCoverDeleted) {
-                    if (remainingAlbumPosts.length > 0) {
-                        return { ...story, img: remainingAlbumPosts[0].image };
-                    } else {
-                        return { ...story, img: null };
-                    }
-                }
-                return story;
-            });
-
-            setStories(updatedStories);
-        }, 
-        true
-    );
-  };
-
-  // --- STORY VIEWER ---
   const handleOpenStory = (story: StoryProps) => {
-      let filteredPosts: PostProps[] = [];
-      if (story.id === ALBUM_ID_FAV) filteredPosts = posts.filter(p => p.isFavorite);
-      else filteredPosts = posts.filter(p => p.albumIds && p.albumIds.includes(story.id));
+      const filtered = story.id === ALBUM_ID_FAV 
+          ? posts.filter(p => p.isFavorite) 
+          : posts.filter(p => p.albumIds?.includes(story.id));
 
-      if (filteredPosts.length === 0) {
-          if (story.img) showAlert(story.title, "Não há fotos vinculadas a este álbum no momento.", "info");
-          else showAlert(story.title, "Este álbum está vazio.", "info");
-          return;
-      }
-      setActiveStoryPosts(filteredPosts); 
-      setActiveStory(story);
-      setCurrentStoryIndex(0);
-      setStoryViewerVisible(true);
+      if (filtered.length === 0) return showAlert(story.title, "Álbum vazio.", "info");
+      setActiveStoryPosts(filtered); setActiveStory(story); setCurrentStoryIndex(0); setStoryViewerVisible(true);
   };
 
   const handleLongPressStory = (story: StoryProps) => {
-      if ([ALBUM_ID_FAV, ALBUM_ID_US, ALBUM_ID_KIDS].includes(story.id)) return; 
-      showAlert("Excluir Destaque", `Deseja apagar o álbum "${story.title}"? As fotos continuarão no feed.`, "error", () => {
-          const updatedStories = stories.filter(s => s.id !== story.id);
-          setStories(updatedStories);
-      }, true);
+      if ([ALBUM_ID_FAV, ALBUM_ID_US, ALBUM_ID_KIDS].includes(story.id)) return;
+      showAlert("Excluir Destaque", `Apagar "${story.title}"?`, "error", () => setStories(s => s.filter(x => x.id !== story.id)), true);
   };
 
-  // --- PUBLISH ---
   const handlePublish = () => {
     const newId = Date.now().toString();
-    const currentDate = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
-    const user = userProfile?.name || 'User';
-    const avatar = userProfile?.image ? { uri: userProfile.image } : null;
+    const date = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+    let targetIds: string[] = [];
+    let storyId = selectedStoryId;
 
-    let targetAlbumIds: string[] = [];
-    let finalStoryIdToSave = selectedStoryId;
-
-    if ((isStoryMode || addToHighlights) && highlightMode === 'new') {
-        const title = highlightTitle.trim() || 'Momentos';
-        const newStoryId = Date.now().toString() + "_story";
-        // AQUI ESTÁ A LÓGICA QUE USA O isNewAlbumSpecial
-        const newStory: StoryProps = { id: newStoryId, title, img: tempImage, isSpecial: isNewAlbumSpecial };
-        setStories([...stories, newStory]);
-        finalStoryIdToSave = newStoryId;
-    } else if ((isStoryMode || addToHighlights) && highlightMode === 'existing' && selectedStoryId) {
-        setStories(stories.map(s => s.id === selectedStoryId ? { ...s, img: tempImage } : s));
+    if ((isStoryMode || addToHighlights)) {
+        if (highlightMode === 'new') {
+            const sid = Date.now().toString() + "_story";
+            setStories([...stories, { id: sid, title: highlightTitle.trim() || 'Momentos', img: tempImage, isSpecial: isNewAlbumSpecial }]);
+            storyId = sid;
+        } else if (highlightMode === 'existing' && storyId) {
+            setStories(stories.map(s => s.id === storyId ? { ...s, img: tempImage } : s));
+        }
+        if (storyId) targetIds.push(storyId);
     }
 
-    if (finalStoryIdToSave && (isStoryMode || addToHighlights)) targetAlbumIds.push(finalStoryIdToSave);
-
     const newPost: PostProps = {
-        id: newId, user, userAvatar: avatar, image: tempImage, likes: 0, caption: isStoryMode ? "" : caption, date: currentDate, isFavorite: false, albumIds: targetAlbumIds 
+        id: newId, user: userProfile?.name || 'User', userAvatar: userProfile?.image ? { uri: userProfile.image } : null,
+        image: tempImage, likes: 0, caption: isStoryMode ? "" : caption, date, isFavorite: false, albumIds: targetIds
     };
 
     setPosts([newPost, ...posts]);
-    if (isStoryMode) showAlert("Salvo no Destaque!", "Sua memória foi guardada. Te amo!", "success");
-
+    if (isStoryMode) showAlert("Salvo!", "Memória guardada.", "success");
+    
+    // Reset inputs
     setCaption(''); setHighlightTitle(''); setAddToHighlights(false); setSelectedStoryId(null);
     setHighlightMode('existing'); setIsNewAlbumSpecial(false); setTempImage(null); setModalVisible(false);
   };
 
-  // --- OUTROS HANDLERS ---
-  const handleToggleFavorite = (postId: string) => {
-    let isNowFavorite = false;
-    let postImage: any = null;
-    const updatedPosts = posts.map(post => {
-        if (post.id === postId) {
-            isNowFavorite = !post.isFavorite;
-            postImage = post.image;
-            return { ...post, isFavorite: isNowFavorite };
-        }
-        return post;
+  const handleToggleFavorite = (pid: string) => {
+    let isFav = false, pImg: any = null;
+    const newPosts = posts.map(p => {
+        if (p.id === pid) { isFav = !p.isFavorite; pImg = p.image; return { ...p, isFavorite: isFav }; }
+        return p;
     });
-    setPosts(updatedPosts);
-    setStories(prevStories => prevStories.map(story => {
-        if (story.id === ALBUM_ID_FAV) {
-            if (isNowFavorite) return { ...story, img: postImage };
-            else {
-                const remainingFavorites = updatedPosts.filter(p => p.isFavorite && p.id !== postId);
-                return { ...story, img: remainingFavorites.length > 0 ? remainingFavorites[0].image : null };
-            }
+    setPosts(newPosts);
+    setStories(prev => prev.map(s => {
+        if (s.id === ALBUM_ID_FAV) {
+            if (isFav) return { ...s, img: pImg };
+            const remains = newPosts.filter(p => p.isFavorite && p.id !== pid);
+            return { ...s, img: remains[0]?.image || null };
         }
-        return story;
+        return s;
     }));
   };
 
+  // Actions menores
   const handleOpenPostOptions = (post: PostProps) => { setSelectedPost(post); setPostOptionsVisible(true); };
   const handleDownloadPost = async () => {
     if (!selectedPost) return;
-    if (!mediaPermission?.granted) { const p = await requestMediaPermission(); if (!p.granted) return; }
-    try { await MediaLibrary.createAssetAsync(selectedPost.image.uri || selectedPost.image); setPostOptionsVisible(false); showAlert("Salvo!", "Foto salva na galeria.", "success"); } catch (e) { showAlert("Erro", "Falha ao salvar.", "error"); }
+    try { await MediaLibrary.createAssetAsync(selectedPost.image.uri || selectedPost.image); setPostOptionsVisible(false); showAlert("Salvo!", "Na galeria.", "success"); } 
+    catch { showAlert("Erro", "Falha ao salvar.", "error"); }
   };
-  const handleLike = (postId: string) => { setPosts(posts.map(p => p.id === postId ? { ...p, likes: p.likes + 1 } : p)); };
-  const handleDislike = (postId: string) => {
-    const post = posts.find(p => p.id === postId);
-    if (post && post.likes <= 0) return showAlert("Que pena...", "Você não gostou dessa foto, mô? 😢", "sad");
-    const updated = posts.map(p => {
-        if (p.id === postId) {
-            const n = p.likes - 1;
-            if (n === 0) setTimeout(() => showAlert("Likes zerados", "Foto impopular hoje... 😔", "sad"), 500);
-            return { ...p, likes: n };
-        }
-        return p;
-    });
-    setPosts(updated);
-  };
+  const handleLike = (pid: string) => setPosts(ps => ps.map(p => p.id === pid ? { ...p, likes: p.likes + 1 } : p));
+  const handleDislike = (pid: string) => setPosts(ps => ps.map(p => p.id === pid ? { ...p, likes: Math.max(0, p.likes - 1) } : p));
+  
   const handleNewPost = () => { setIsStoryMode(false); setSelectionModalVisible(true); };
-  const handleSelectOption = (source: 'camera'|'gallery') => { setSelectionModalVisible(false); setTimeout(() => pickImage(source), 300); };
-  const pickImage = async (source: 'camera' | 'gallery') => {
-    let result;
-    if (source === 'camera') {
-        const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if(!perm.granted) return showAlert("Erro", "Sem permissão", "error");
-        result = await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [1, 1], quality: 1 });
-    } else {
-        result = await ImagePicker.launchImageLibraryAsync({ allowsEditing: true, aspect: [1, 1], quality: 1 });
-    }
-    if (!result.canceled) { setTempImage({ uri: result.assets[0].uri }); setAddToHighlights(false); setIsNewAlbumSpecial(false); setModalVisible(true); }
+  const handleSelectOption = (src: 'camera'|'gallery') => { setSelectionModalVisible(false); setTimeout(() => pickImage(src), 300); };
+  
+  const pickImage = async (src: 'camera' | 'gallery') => {
+    const opts: ImagePicker.ImagePickerOptions = { allowsEditing: true, aspect: [1, 1], quality: 0.8 }; // Reduzi qualidade para 0.8 para economizar RAM
+    const res = src === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    if (!res.canceled) { setTempImage({ uri: res.assets[0].uri }); setAddToHighlights(false); setIsNewAlbumSpecial(false); setModalVisible(true); }
   };
-  const handleNewStory = () => { if (posts.length === 0) return showAlert("Álbum vazio", "Crie um post primeiro.", "info"); setIsStoryMode(true); setInternalGalleryVisible(true); };
+  const handleNewStory = () => { if (!posts.length) return showAlert("Vazio", "Crie um post antes.", "info"); setIsStoryMode(true); setInternalGalleryVisible(true); };
   const selectInternalImage = (img: any) => { setTempImage(img); setInternalGalleryVisible(false); setAddToHighlights(true); setHighlightMode('existing'); setModalVisible(true); };
 
-  // --- RENDERIZADORES ---
+  // --- RENDER ITEMS ---
   const renderStory = ({ item }: { item: StoryProps }) => {
-    const hasImage = item.img != null;
-    const vinylSource = hasImage ? item.img : { uri: VINYL_PLACEHOLDER_URI };
-    let icon = "people"; if (item.id === ALBUM_ID_FAV) icon = "heart"; if (item.id === ALBUM_ID_KIDS) icon = "happy";
+    const icon = item.id === ALBUM_ID_FAV ? "heart" : item.id === ALBUM_ID_KIDS ? "happy" : "people";
     return (
       <TouchableOpacity style={styles.storyItem} activeOpacity={0.8} onPress={() => handleOpenStory(item)} onLongPress={() => handleLongPressStory(item)} delayLongPress={500}>
-        <LinearGradient colors={item.isSpecial ? ['#FFD700', '#FFA500', '#B8860B'] : GRADIENTS.primary as any} style={styles.storyBorder}>
+        <LinearGradient colors={item.isSpecial ? ['#FFD700', '#FFA500'] : GRADIENTS.primary as any} style={styles.storyBorder}>
           <View style={styles.vinylWrapper}>
-             <SpinningVinyl source={vinylSource} size={64} rotate={item.isSpecial} onPress={undefined} />
-             {!hasImage && (<View style={styles.vinylCenterIconOverlay}><Ionicons name={icon as any} size={24} color="rgba(255,255,255,0.7)" /></View>)}
+             <SpinningVinyl source={item.img || { uri: VINYL_PLACEHOLDER_URI }} size={64} rotate={item.isSpecial} onPress={undefined} />
+             {!item.img && (<View style={styles.vinylCenterIconOverlay}><Ionicons name={icon as any} size={24} color="rgba(255,255,255,0.7)" /></View>)}
           </View>
         </LinearGradient>
         <Text style={styles.storyText} numberOfLines={1}>{item.title}</Text>
@@ -369,32 +258,113 @@ export default function FeedScreen() {
     );
   };
 
-  const renderPost = ({ item }: { item: PostProps }) => (
-    <View style={styles.postContainer}>
-      <View style={styles.postHeader}>
-        <View style={styles.postHeaderLeft}>
-          {item.userAvatar ? <Image source={item.userAvatar} style={styles.postAvatarImage} /> : <Ionicons name="person-circle" size={36} color={COLORS.textSecondary} style={{ marginRight: 8 }} />}
-          <Text style={styles.postUsername}>{item.user}</Text>
-        </View>
-        <TouchableOpacity style={{padding: 5}} onPress={() => handleOpenPostOptions(item)}><Ionicons name="ellipsis-horizontal" size={20} color={COLORS.textSecondary} /></TouchableOpacity>
-      </View>
-      <Image source={item.image} style={styles.postImage} />
-      <View style={styles.postActions}>
-        <View style={styles.leftActions}>
-          <View style={{flexDirection: 'row', alignItems: 'center'}}>
-              <TouchableOpacity style={styles.actionIcon} onPress={() => handleLike(item.id)}><Ionicons name="heart" size={28} color={item.likes > 0 ? "#FF4444" : COLORS.textPrimary} /></TouchableOpacity>
-              {item.likes > 0 && <Text style={styles.likesCount}>{item.likes}</Text>}
+  // Otimização: Memoizado para evitar re-renders desnecessários
+  const PostItem = React.memo(({ item }: { item: PostProps }) => {
+    // --- LÓGICA DO DOUBLE TAP (NOVA) ---
+    const likeScale = useRef(new Animated.Value(0)).current;
+    const likeOpacity = useRef(new Animated.Value(0)).current;
+    const lastTap = useRef<number | null>(null);
+
+    const triggerLikeAnimation = useCallback(() => {
+      Vibration.vibrate(50); // Feedback tátil
+      handleLike(item.id);   // Ação de like
+
+      likeScale.setValue(0.5);
+      likeOpacity.setValue(1);
+
+      Animated.parallel([
+        Animated.spring(likeScale, { toValue: 1.2, friction: 3, useNativeDriver: true }),
+        Animated.timing(likeOpacity, { toValue: 0, duration: 800, delay: 200, useNativeDriver: true }),
+      ]).start();
+    }, [item.id]);
+
+    const handleDoubleTap = () => {
+      const now = Date.now();
+      const DOUBLE_PRESS_DELAY = 300;
+      if (lastTap.current && (now - lastTap.current) < DOUBLE_PRESS_DELAY) {
+        triggerLikeAnimation();
+        lastTap.current = null;
+      } else {
+        lastTap.current = now;
+      }
+    };
+    // ------------------------------------
+
+    return (
+      <View style={styles.postContainer}>
+        <View style={styles.postHeader}>
+          <View style={styles.postHeaderLeft}>
+            {item.userAvatar ? <Image source={item.userAvatar} style={styles.postAvatarImage} /> : <Ionicons name="person-circle" size={36} color={COLORS.textSecondary} style={{ marginRight: 8 }} />}
+            <Text style={styles.postUsername}>{item.user}</Text>
           </View>
-          <TouchableOpacity style={styles.actionIcon} onPress={() => handleDislike(item.id)}><Ionicons name="thumbs-down-outline" size={26} color={COLORS.textPrimary} /></TouchableOpacity>
+          <TouchableOpacity style={{padding: 5}} onPress={() => handleOpenPostOptions(item)}><Ionicons name="ellipsis-horizontal" size={20} color={COLORS.textSecondary} /></TouchableOpacity>
         </View>
-        <TouchableOpacity onPress={() => handleToggleFavorite(item.id)}><Ionicons name={item.isFavorite ? "bookmark" : "bookmark-outline"} size={26} color={item.isFavorite ? "#FFD700" : COLORS.textPrimary} /></TouchableOpacity>
+        
+        {/* WRAPPER DO CLICK DUPLO */}
+        <TouchableWithoutFeedback onPress={handleDoubleTap}>
+          <View>
+             {/* Imagem com tamanho definido fixo ajuda a FlatList a calcular layout */}
+             <Image source={item.image} style={styles.postImage} resizeMode="cover" /> 
+             
+             {/* CORAÇÃO GIGANTE ANIMADO */}
+             <Animated.View style={[styles.bigHeartContainer, { opacity: likeOpacity, transform: [{ scale: likeScale }] }]} pointerEvents="none">
+                <Ionicons name="heart" size={100} color="#FFF" style={styles.shadowIcon} />
+             </Animated.View>
+          </View>
+        </TouchableWithoutFeedback>
+
+        <View style={styles.postActions}>
+          <View style={styles.leftActions}>
+            <View style={{flexDirection: 'row', alignItems: 'center'}}>
+                {/* O botão de coração pequeno também aciona a animação se não tiver likes ainda */}
+                <TouchableOpacity style={styles.actionIcon} onPress={() => { item.likes === 0 ? triggerLikeAnimation() : handleLike(item.id) }}>
+                    <Ionicons name="heart" size={28} color={item.likes > 0 ? "#FF4444" : COLORS.textPrimary} />
+                </TouchableOpacity>
+                {item.likes > 0 && <Text style={styles.likesCount}>{item.likes}</Text>}
+            </View>
+            <TouchableOpacity style={styles.actionIcon} onPress={() => handleDislike(item.id)}><Ionicons name="thumbs-down-outline" size={26} color={COLORS.textPrimary} /></TouchableOpacity>
+          </View>
+          <TouchableOpacity onPress={() => handleToggleFavorite(item.id)}><Ionicons name={item.isFavorite ? "bookmark" : "bookmark-outline"} size={26} color={item.isFavorite ? "#FFD700" : COLORS.textPrimary} /></TouchableOpacity>
+        </View>
+        <View style={styles.postInfo}>
+          <Text style={styles.captionText}><Text style={styles.captionUsername}>{item.user} </Text>{item.caption}</Text>
+          <Text style={styles.dateText}>{item.date}</Text>
+        </View>
       </View>
-      <View style={styles.postInfo}>
-        <Text style={styles.captionText}><Text style={styles.captionUsername}>{item.user} </Text>{item.caption}</Text>
-        <Text style={styles.dateText}>{item.date}</Text>
-      </View>
+    );
+  });
+
+  // Componente Header da Lista Principal
+  const MainHeader = () => (
+      <>
+        <View style={styles.storiesContainer}>
+            <FlatList 
+                data={stories} 
+                horizontal 
+                showsHorizontalScrollIndicator={false} 
+                ListHeaderComponent={
+                    <TouchableOpacity style={styles.storyItem} activeOpacity={0.8} onPress={handleNewStory}>
+                        <View style={styles.addStoryBorder}><View style={styles.addStoryInner}><Ionicons name="add" size={32} color={COLORS.textPrimary} /></View></View>
+                        <Text style={styles.storyText}>Novo</Text>
+                    </TouchableOpacity>
+                } 
+                renderItem={renderStory} 
+                keyExtractor={item => item.id} 
+                contentContainerStyle={{ paddingLeft: 15 }} 
+            />
+        </View>
+        <View style={styles.divider} />
+      </>
+  );
+
+  const EmptyState = () => (
+    <View style={styles.emptyContainer}>
+        <LinearGradient colors={['rgba(255,255,255,0.05)', 'transparent']} style={styles.emptyIconCircle}><Ionicons name="images-outline" size={50} color={COLORS.textSecondary} /></LinearGradient>
+        <Text style={styles.emptyTitle}>Comece sua história</Text>
+        <TouchableOpacity style={styles.btnPrimary} onPress={handleNewPost}><Text style={styles.btnPrimaryText}>Criar Primeira Publicação</Text></TouchableOpacity>
     </View>
   );
+
 
   return (
     <View style={styles.container}>
@@ -407,23 +377,25 @@ export default function FeedScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
-        <View style={styles.storiesContainer}>
-            <FlatList data={stories} horizontal showsHorizontalScrollIndicator={false} ListHeaderComponent={<TouchableOpacity style={styles.storyItem} activeOpacity={0.8} onPress={handleNewStory}><View style={styles.addStoryBorder}><View style={styles.addStoryInner}><Ionicons name="add" size={32} color={COLORS.textPrimary} /></View></View><Text style={styles.storyText}>Novo</Text></TouchableOpacity>} renderItem={renderStory} keyExtractor={item => item.id} contentContainerStyle={{ paddingLeft: 15 }} />
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.feedContainer}>
-          {posts.length === 0 ? (
-            <View style={styles.emptyContainer}>
-                <LinearGradient colors={['rgba(255,255,255,0.05)', 'transparent']} style={styles.emptyIconCircle}><Ionicons name="images-outline" size={50} color={COLORS.textSecondary} /></LinearGradient>
-                <Text style={styles.emptyTitle}>Comece sua história</Text>
-                <TouchableOpacity style={styles.btnPrimary} onPress={handleNewPost}><Text style={styles.btnPrimaryText}>Criar Primeira Publicação</Text></TouchableOpacity>
-            </View>
-          ) : posts.map((item) => <View key={item.id}>{renderPost({ item })}</View>)}
-        </View>
-        <View style={{ height: 100 }} />
-      </ScrollView>
+      {/* --- CORREÇÃO DE MEMÓRIA: Única FlatList para tudo --- */}
+      <FlatList
+        data={posts}
+        renderItem={({ item }) => <PostItem item={item} />}
+        keyExtractor={item => item.id}
+        ListHeaderComponent={MainHeader}
+        ListEmptyComponent={EmptyState}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 100 }}
+        initialNumToRender={2}
+        maxToRenderPerBatch={2}
+        windowSize={3}
+        removeClippedSubviews={true} // Isso salva MUITA memória no Android
+      />
 
+      {/* Modais e Overlays (Mantidos iguais, só reorganizados no código) */}
+      <HeartRainOverlay isRaining={rainTimer > 0} />
+      
+      {/* ... [MANTENHA OS OUTROS MODAIS IGUAIS AQUI: StoryViewer, CreatePost, Alert, etc] ... */}
       {/* STORY VIEWER */}
       <Modal visible={storyViewerVisible} animationType="fade" onRequestClose={() => setStoryViewerVisible(false)}>
         <View style={styles.storyViewerContainer}>
@@ -441,18 +413,18 @@ export default function FeedScreen() {
                     <TouchableOpacity onPress={() => setStoryViewerVisible(false)}><Ionicons name="close" size={32} color="#FFF" /></TouchableOpacity>
                 </View>
                 <View style={styles.storyImageContainer}>
-                   <FlatList data={activeStoryPosts} horizontal pagingEnabled showsHorizontalScrollIndicator={false} keyExtractor={item => item.id} onMomentumScrollEnd={(ev) => { const newIndex = Math.round(ev.nativeEvent.contentOffset.x / width); setCurrentStoryIndex(newIndex); }} renderItem={({item}) => (
+                    <FlatList data={activeStoryPosts} horizontal pagingEnabled showsHorizontalScrollIndicator={false} keyExtractor={item => item.id} onMomentumScrollEnd={(ev) => { const newIndex = Math.round(ev.nativeEvent.contentOffset.x / width); setCurrentStoryIndex(newIndex); }} renderItem={({item}) => (
                       <View style={{width: width, height: '100%', justifyContent: 'center', alignItems: 'center'}}>
                           <Image source={item.image} style={{width: width, height: height * 0.8, resizeMode: 'contain'}} />
                           {item.caption ? <View style={styles.storyCaptionOverlay}><Text style={styles.storyCaptionText}>{item.caption}</Text></View> : null}
                       </View>
-                   )} />
+                    )} />
                 </View>
             </SafeAreaView>
         </View>
       </Modal>
 
-      {/* MODAIS (Criação/Opções) */}
+      {/* MODAL CRIAÇÃO */}
       <Modal animationType="slide" transparent={true} visible={modalVisible} onRequestClose={() => setModalVisible(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
@@ -468,25 +440,19 @@ export default function FeedScreen() {
             {(isStoryMode || addToHighlights) && (
                 <View style={styles.highlightOptionsContainer}>
                     <View style={styles.tabsContainer}>
-                         <TouchableOpacity style={[styles.tabButton, highlightMode === 'existing' && styles.tabButtonActive]} onPress={() => setHighlightMode('existing')}><Text style={styles.tabText}>Existente</Text></TouchableOpacity>
-                         <TouchableOpacity style={[styles.tabButton, highlightMode === 'new' && styles.tabButtonActive]} onPress={() => setHighlightMode('new')}><Text style={styles.tabText}>Novo</Text></TouchableOpacity>
+                          <TouchableOpacity style={[styles.tabButton, highlightMode === 'existing' && styles.tabButtonActive]} onPress={() => setHighlightMode('existing')}><Text style={styles.tabText}>Existente</Text></TouchableOpacity>
+                          <TouchableOpacity style={[styles.tabButton, highlightMode === 'new' && styles.tabButtonActive]} onPress={() => setHighlightMode('new')}><Text style={styles.tabText}>Novo</Text></TouchableOpacity>
                     </View>
                     {highlightMode === 'new' ? (
                         <>
                            <TextInput style={styles.inputTitle} placeholder="Nome do Álbum" placeholderTextColor={COLORS.textSecondary} value={highlightTitle} onChangeText={setHighlightTitle} />
-                           {/* AQUI ESTÁ A OPÇÃO RESTAURADA */}
                            <View style={[styles.switchContainer, { backgroundColor: 'transparent', padding: 0, marginTop: 10 }]}>
                                 <Text style={styles.switchLabel}>Destaque Especial?</Text>
-                                <Switch 
-                                    onValueChange={setIsNewAlbumSpecial} 
-                                    value={isNewAlbumSpecial} 
-                                    trackColor={{ false: "#767577", true: "#FFD700" }}
-                                    thumbColor={isNewAlbumSpecial ? "#FFF" : "#f4f3f4"}
-                                />
+                                <Switch onValueChange={setIsNewAlbumSpecial} value={isNewAlbumSpecial} trackColor={{ false: "#767577", true: "#FFD700" }} thumbColor={isNewAlbumSpecial ? "#FFF" : "#f4f3f4"} />
                            </View>
                         </>
                     ) : (
-                         <ScrollView horizontal>{stories.map(s => <TouchableOpacity key={s.id} style={[styles.selectorItem, selectedStoryId === s.id && styles.selectorItemActive]} onPress={() => setSelectedStoryId(s.id)}><Image source={s.img || {uri: VINYL_PLACEHOLDER_URI}} style={styles.selectorImage} /><Text style={styles.selectorText}>{s.title}</Text></TouchableOpacity>)}</ScrollView>
+                          <ScrollView horizontal>{stories.map(s => <TouchableOpacity key={s.id} style={[styles.selectorItem, selectedStoryId === s.id && styles.selectorItemActive]} onPress={() => setSelectedStoryId(s.id)}><Image source={s.img || {uri: VINYL_PLACEHOLDER_URI}} style={styles.selectorImage} /><Text style={styles.selectorText}>{s.title}</Text></TouchableOpacity>)}</ScrollView>
                     )}
                 </View>
             )}
@@ -497,6 +463,8 @@ export default function FeedScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* OUTROS MODAIS PEQUENOS */}
       <Modal animationType="fade" transparent={true} visible={selectionModalVisible} onRequestClose={() => setSelectionModalVisible(false)}>
         <View style={styles.alertOverlay}>
           <View style={styles.alertBox}>
@@ -541,79 +509,68 @@ export default function FeedScreen() {
             </View>
         </View>
       </Modal>
-      <HeartRainOverlay isRaining={rainTimer > 0} />
     </View>
   );
 }
 
+// COMPONENTE DE CHUVA AJUSTADO (Para não explodir recursão se desmontar)
+const HeartItem = React.memo(({ delay, isRaining }: { delay: number, isRaining: boolean }) => {
+  const anim = useRef(new Animated.Value(-100)).current;
+  const isRainingRef = useRef(isRaining);
 
-const HeartItem = ({ delay, isRaining }: { delay: number, isRaining: boolean }) => {
-  const [anim] = useState(new Animated.Value(-100)); // Começa mais acima
-  const isRainingRef = useRef(isRaining); // Ref para acessar o valor atual dentro do callback da animação
-  const isAnimating = useRef(false); // Evita iniciar múltiplas animações sobrepostas
+  // Garante que o coração caia em lugares diferentes a cada loop
+  const getRandomX = () => Math.floor(Math.random() * (width - 50));
+  const [randomX, setRandomX] = useState(getRandomX()); 
 
-  // Mantém a Ref sincronizada com a prop
   useEffect(() => {
     isRainingRef.current = isRaining;
-    if (isRaining && !isAnimating.current) {
-      startFall();
+    if (isRaining) startFall();
+    else {
+        anim.stopAnimation();
+        anim.setValue(-100);
     }
   }, [isRaining]);
 
-  const randomX = Math.floor(Math.random() * (width - 50));
-  const duration = 3000 + Math.random() * 2000; // Mais suave
-
   const startFall = () => {
-    isAnimating.current = true;
-
+    if (!isRainingRef.current) return;
+    
+    // Atualiza posição X para não cair sempre em linha reta
+    setRandomX(getRandomX());
+    
     Animated.sequence([
-      Animated.delay(delay), // Espera um pouco (aleatório)
+      Animated.delay(delay), 
       Animated.timing(anim, {
-        toValue: height + 100, // Cai até o final
-        duration: duration,
+        toValue: height + 100, 
+        duration: 3000 + Math.random() * 2000,
         easing: Easing.linear,
         useNativeDriver: true, 
       })
     ]).start(({ finished }) => {
-      if (finished) {
-        // AQUI É O PULO DO GATO:
-        // Só reinicia lá em cima se ainda estiver "chovendo"
-        if (isRainingRef.current) {
-          anim.setValue(-100);
-          startFall(); // Recursividade: chama a si mesmo
-        } else {
-          isAnimating.current = false; // Parou de chover, libera a flag
-          // O coração continua lá embaixo (fora da tela) até a próxima chuva
-        }
+      if (finished && isRainingRef.current) {
+        anim.setValue(-100);
+        startFall(); 
       }
     });
   };
 
   return (
-    <Animated.View style={{ 
-      position: 'absolute', 
-      left: randomX, 
-      transform: [{ translateY: anim }], 
-      zIndex: 9999,
-      opacity: 0.8
-    }}>
+    <Animated.View style={{ position: 'absolute', left: randomX, transform: [{ translateY: anim }], zIndex: 9999, opacity: 0.8 }}>
       <Ionicons name="heart" size={30} color="#FF4444" />
     </Animated.View>
   );
-};
+});
 
-const HeartRainOverlay = ({ isRaining }: { isRaining: boolean }) => {
-  // Cria 30 corações para ficar mais preenchido
-  const hearts = Array.from({ length: 30 }).map((_, i) => (
-    <HeartItem key={i} delay={Math.random() * 3000} isRaining={isRaining} />
+const HeartRainOverlay = React.memo(({ isRaining }: { isRaining: boolean }) => {
+  // Se não estiver chovendo, não renderiza nada para economizar RAM
+  if (!isRaining) return null;
+  
+  // Reduzi para 15 corações para aliviar a GPU em celulares mais fracos
+  const hearts = Array.from({ length: 15 }).map((_, i) => (
+    <HeartItem key={i} delay={Math.random() * 2000} isRaining={isRaining} />
   ));
 
-  return (
-    <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
-      {hearts}
-    </View>
-  );
-};
+  return <View style={StyleSheet.absoluteFillObject} pointerEvents="none">{hearts}</View>;
+});
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background, paddingTop: Platform.OS === 'android' ? 40 : 50 },
@@ -703,4 +660,19 @@ const styles = StyleSheet.create({
   storyImageContainer: { flex: 1, justifyContent: 'center' },
   storyCaptionOverlay: { position: 'absolute', bottom: 50, left: 0, right: 0, alignItems: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,0.3)' },
   storyCaptionText: { color: '#FFF', fontSize: 16, textAlign: 'center' },
+  bigHeartContainer: {
+    position: 'absolute',
+    top: 0, bottom: 0, left: 0, right: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
+    elevation: 10,
+  },
+  shadowIcon: {
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.5,
+    shadowRadius: 5,
+    elevation: 5
+  }
 });

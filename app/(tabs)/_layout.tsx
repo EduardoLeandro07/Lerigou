@@ -42,16 +42,6 @@ export default function TabLayout() {
         }}
       />
 
-      {/* 3. Músicas */}
-      <Tabs.Screen
-        name="music"
-        options={{
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "musical-notes" : "musical-notes-outline"} size={26} color={color} />
-          ),
-        }}
-      />
-
       {/* 4. Descobrimento (Jogos) */}
       <Tabs.Screen
         name="explore"
