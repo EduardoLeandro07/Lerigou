@@ -4,7 +4,7 @@
     "slug": "Meu_App",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/imagesLocal/icon.png",
     "scheme": "meuapp",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
